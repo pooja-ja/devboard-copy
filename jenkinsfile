@@ -1,0 +1,86 @@
+pipeline {
+    agent any
+    
+    environment{
+        SONAR_HOME = tool "sonar"
+    }
+    stages {
+               stage("Workspace cleanup"){
+            steps{
+                script{
+                    cleanWs()
+                }
+            }
+        }
+        
+        stage('Git: Code Checkout') {
+            steps {
+                    sh "git clone -b advanced https://github.com/pooja-ja/devboard.git"
+            }
+        }
+        
+        stage("Trivy: Filesystem scan"){
+            steps{
+                script{
+                    sh "trivy fs ."
+                }
+            }
+        }
+/*        stage("OWASP: Dependency check"){
+            steps{
+                script{
+                      dependencyCheck additionalArguments: '--scan ./', odcInstallation: 'OWASP'
+ //                     dependencyCheckPublisher pattern: 
+//               }
+ //           }
+ //       }
+*/      
+        stage("SonarQube: Code Analysis"){
+            steps{
+                    withSonarQubeEnv("sonar"){
+                     sh "$SONAR_HOME/bin/sonar-scanner -Dsonar.projectName=devboard-adv -Dsonar.projectKey=devboard-adv -X"
+                    }
+            }
+        }
+        
+        stage("SonarQube: Code Quality Gates"){
+            steps{
+                  timeout(time: 1, unit: "MINUTES"){
+                  waitForQualityGate abortPipeline: true
+                 }
+            }
+        }
+        stage("Docker: Build Images"){
+            parallel {
+            stage("backend image build"){
+            steps{
+                  dir('devboard/backend'){
+                            sh "docker build -t pooja124/devboard-be:${BUILD_NUMBER} ."
+                        }
+            }
+            }
+            stage("frontend image build"){
+            steps{
+                  dir('devboard/frontend'){
+                            sh "docker build -t pooja124/devboard-fe:${BUILD_NUMBER} ."
+                        }
+            }
+        }
+    }
+}
+            stage("backend trivy image scan"){
+            steps{
+                script {
+                sh "trivy image --exit-code 0 --severity HIGH,CRITICAL --format table --pkg-types os,library --timeout 15m pooja124/devboard-be:${BUILD_NUMBER} > trivyimage.txt"
+            }
+            }
+            }
+            stage("frontend trivy image scan"){
+            steps{
+                script {
+                sh "trivy image --exit-code 0 --severity HIGH,CRITICAL --format table --pkg-types os,library --timeout 15m pooja124/devboard-fe:${BUILD_NUMBER} > trivyimage.txt"
+            }
+            }
+        }
+}
+}
